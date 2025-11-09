@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Bank of Mum & Dad — Prototype</title>
+  <meta name="theme-color" content="#111827"/>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">
+
+  <style>
+    :root { --bg:#f8fafc; --card:#fff; --border:#e5e7eb; --text:#0f172a; --muted:#64748b; }
+    *{box-sizing:border-box} body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;background:linear-gradient(#fff,#f8fafc);color:var(--text)}
+    .container{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+    .wrap{width:100%;max-width:420px;margin:0 auto}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:16px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+    .card-header{padding:16px;border-bottom:1px solid var(--border)}
+    .card-title{display:flex;align-items:center;gap:8px;font-size:20px;font-weight:700}
+    .card-desc{color:var(--muted);font-size:14px}
+    .card-content{padding:16px}
+    .h1{font-size:24px;font-weight:700;margin:0}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .mt-2{margin-top:8px}.mt-3{margin-top:12px}.mt-4{margin-top:16px}.mb-2{margin-bottom:8px}.mb-3{margin-bottom:12px}
+    .small{font-size:12px;color:var(--muted)}
+    .input,.select,.textarea,.button{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:#fff;font-size:14px}
+    .textarea{min-height:80px;resize:vertical}
+    .button{cursor:pointer;border-color:#1f2937;background:#111827;color:#fff}
+    .button.secondary{background:#f8fafc;color:#111827;border-color:var(--border)}
+    .button.icon{width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;padding:0}
+    .button:disabled{opacity:.6;cursor:not-allowed}
+    .kv{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .money{font-size:28px;font-weight:800}
+    .chat{border:1px solid var(--border);border-radius:16px;padding:12px}
+    .chat-log{height:200px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:4px}
+    .bubble{display:inline-block;padding:8px 12px;border-radius:16px;background:#f1f5f9}
+    .bubble.you{background:#111827;color:#fff;align-self:flex-end}
+    .toggle{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+    .debug{border:1px solid var(--border);border-radius:12px;padding:8px;font-size:12px}
+    .linklike{border:none;background:none;color:#334155;text-decoration:underline;cursor:pointer;font-size:12px;padding:0}
+    .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.2);display:flex;align-items:center;justify-content:center}
+    .modal{width:92%;max-width:420px;background:#fff;border:1px solid var(--border);border-radius:16px}
+    .modal-header{padding:16px;border-bottom:1px solid var(--border)}
+    .modal-content{padding:16px}
+    .footer{text-align:center;font-size:11px;color:var(--muted);margin-top:12px}
+    hr{border:none;border-top:1px solid var(--border);margin:8px 0}
+  </style>
+
+</head>
+<body>
+  <div id="root"></div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(console.error);
+      });
+    }
+  </script>
+  <script type="module">
+    import React, { useEffect, useRef, useState } from 'https://esm.sh/react@18';
+    import { createRoot } from 'https://esm.sh/react-dom@18/client';
+    import { motion, AnimatePresence } from 'https://esm.sh/framer-motion@11';
+    import { PiggyBank, Lock, EyeOff, MessageSquare, TrendingUp, PlusCircle, Send, Wallet, ShieldCheck, Link2 } from 'https://esm.sh/lucide-react@0.441.0';
+    const fmt = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'GBP', maximumFractionDigits: 2 });
+    const storageKey = 'bomd_gh_v1';
+    const initial = { onboarded:false, user:{ name:'', milestone:'', monthlyAmount:100, payday:25, parentPersona:'mum-dad' }, account:{ balancePence:0, lastDepositISO:null, startedISO:null, hideBalance:true }, fund:{ name:'Cash ISA — Low Risk Tracker (Demo)', nav:1.0, lastUpdateISO:new Date().toISOString() }, chat:{ messages:[] } };
+    const labels = (p) => (p==='mum'?'Mum':p==='dad'?'Dad':p==='two-mums'?'Mums':p==='two-dads'?'Dads':'Mum & Dad');
+    function judgeyReply({ text, state }){
+      const t = text.toLowerCase(); const milestone = state.user.milestone?.trim() || 'your goal'; const prefix = labels(state.user.parentPersona)+': ';
+      if (/balance|how much|what's in/.test(t)) return state.account.hideBalance ? { type:'balance', text: prefix+`Why the curiosity? You’re saving for ${milestone}.`, action:'ask-why' } : { type:'balance', text: prefix+`Looking is fine. Keep focused on ${milestone}.`, action:'visible' };
+      if (/(withdraw|transfer|take out|move|send).*(\d+|money|cash)?/.test(t) || /(need|pay).*\b(rent|bills|food|grocer|emergency|urgent)/.test(t)) return /(rent|mortgage|medical|utility|bill|emergency|fraud|scam)/.test(t) ? { type:'withdraw', text: prefix+`That sounds essential. We'll allow it this time. How much?`, lenient:true } : { type:'withdraw', text: prefix+`Hold up. You’re saving for ${milestone}. Explain why, how much, and what you’ll cut next month.`, action:'justify' };
+      return { type:'nudge', text: prefix+`Doing well. Any small expense you can skip this week for ${milestone}?` };
+    }
+    function App(){
+      const [state, setState] = useState(()=>{ try{ const raw=localStorage.getItem(storageKey); return raw?JSON.parse(raw):initial }catch{ return initial } });
+      useEffect(()=>{ try{ localStorage.setItem(storageKey, JSON.stringify(state)) }catch{} }, [state]);
+      const deposit = (p)=> setState(s=>({...s, account:{ ...s.account, balancePence: Math.max(0,(s.account.balancePence||0)+p), lastDepositISO:new Date().toISOString(), startedISO: s.account.startedISO || new Date().toISOString() }}));
+      const growFund = (pct)=> setState(s=>({...s, fund:{ ...s.fund, nav: Math.max(0.99, s.fund.nav*(1+pct)), lastUpdateISO:new Date().toISOString() }}));
+      const reset = ()=> { localStorage.removeItem(storageKey); setState(initial) };
+      if(!state.onboarded) return React.createElement(Onboarding, { state, setState });
+      return React.createElement('div', { className:'container' },
+        React.createElement('div', { className:'wrap' },
+          React.createElement(Header, { name: state.user.name, guardian: labels(state.user.parentPersona) }),
+          React.createElement('div', { className:'card' },
+            React.createElement('div', { className:'card-header' },
+              React.createElement('div', { className:'card-title' }, React.createElement(PiggyBank, { size:20 }), ' Bank of Mum & Dad'),
+              React.createElement('div', { className:'card-desc' }, `Building your ${state.user.milestone || 'goal'} — one standing order at a time.`)
+            ),
+            React.createElement('div', { className:'card-content' },
+              React.createElement(Account, { state }),
+              React.createElement(Fund, { state }),
+              React.createElement(Providers, null),
+              React.createElement(StandingOrder, { state, setState, deposit }),
+              React.createElement(Chat, { state, setState })
+            )
+          ),
+          React.createElement('div', { className:'footer' }, 'Concept demo. No real banking/investing.'),
+          React.createElement('div', { className:'mt-3 debug' },
+            React.createElement('button', { className:'linklike', onClick: ()=>deposit(Math.round((state.user.monthlyAmount||0)*100)) }, 'Simulate monthly deposit'), ' · ',
+            React.createElement('button', { className:'linklike', onClick: ()=>deposit(2500) }, '+ £25'), ' · ',
+            React.createElement('button', { className:'linklike', onClick: ()=>growFund(0.001) }, 'Fund +0.1%'), ' · ',
+            React.createElement('button', { className:'linklike', onClick: ()=>growFund(-0.001) }, 'Fund −0.1%'), ' · ',
+            React.createElement('button', { className:'linklike', onClick: reset }, 'Reset app'),
+            React.createElement('div', { className:'small mt-2' }, `ISA pence: ${state.account.balancePence}`)
+          )
+        )
+      );
+    }
+    function Header({ name, guardian }){
+      return React.createElement('div', { className:'mb-3' },
+        React.createElement('div', { className:'row' },
+          React.createElement(motion.h1, { initial:{opacity:0,y:-8}, animate:{opacity:1,y:0}, className:'h1' }, `Hi ${name||'there'} 👋`),
+          React.createElement(Lock, { size:18, color:'#94a3b8' })
+        ),
+        React.createElement('div', { className:'small' }, 'Your savings are guarded by ', React.createElement('b', null, guardian), '.')
+      );
+    }
+    function Account({ state }){
+      const { account, user } = state;
+      return React.createElement('div', { className:'card mt-3' },
+        React.createElement('div', { className:'card-content' },
+          React.createElement('div', { className:'row' },
+            React.createElement('div', null,
+              React.createElement('div', { className:'small' }, 'Cash ISA (Demo)'),
+              React.createElement('div', { className:'money' }, !account.hideBalance ? fmt.format((account.balancePence||0)/100) : React.createElement('span', { className:'small' }, React.createElement(EyeOff, { size:18 }), ' Hidden'))
+            ),
+            React.createElement('div', null,
+              React.createElement('div', { className:'small' }, 'Standing order'),
+              React.createElement('div', null, React.createElement('b', null, fmt.format(user.monthlyAmount||0)), ' / mo')
+            )
+          ),
+          React.createElement('div', { className:'row mt-3' }, React.createElement('div', { className:'small' }, `Last deposit: ${account.lastDepositISO ? new Date(account.lastDepositISO).toLocaleDateString() : '—'}`))
+        )
+      );
+    }
+    function Fund({ state }){
+      const { fund } = state;
+      return React.createElement('div', { className:'card mt-3' },
+        React.createElement('div', { className:'card-header' },
+          React.createElement('div', { className:'card-title' }, React.createElement(TrendingUp, { size:16 }), ' ', fund.name),
+          React.createElement('div', { className:'card-desc' }, `Unit price (NAV): ${fund.nav.toFixed(4)} · Updated ${new Date(fund.lastUpdateISO).toLocaleTimeString()}`)
+        ),
+        React.createElement('div', { className:'card-content small' }, 'Mock low-risk fund. No real investing.')
+      );
+    }
+    function Providers(){
+      return React.createElement('div', { className:'card mt-3' },
+        React.createElement('div', { className:'card-header' },
+          React.createElement('div', { className:'card-title' }, 'Connect your bank'),
+          React.createElement('div', { className:'card-desc' }, 'Real providers (demo): TrueLayer, Plaid EU, Yapily')
+        ),
+        React.createElement('div', { className:'card-content' },
+          React.createElement('div', { className:'kv' },
+            React.createElement('button', { className:'button secondary', disabled:true }, 'TrueLayer'),
+            React.createElement('button', { className:'button secondary', disabled:true }, 'Plaid EU')
+          ),
+          React.createElement('div', { className:'small mt-2' }, 'These would open provider OAuth flows in production.')
+        )
+      );
+    }
+    function StandingOrder({ state, setState, deposit }){
+      const [amount, setAmount] = useState(state.user.monthlyAmount||100);
+      const [day, setDay] = useState(state.user.payday||25);
+      useEffect(()=>{ setAmount(state.user.monthlyAmount); setDay(state.user.payday) }, [state.user.monthlyAmount, state.user.payday]);
+      const save = ()=> setState(s=>({...s, user:{ ...s.user, monthlyAmount: Number(amount)||0, payday: Number(day)||1 }}));
+      return React.createElement('div', { className:'card mt-3' },
+        React.createElement('div', { className:'card-header' }, React.createElement('div', { className:'card-title' }, React.createElement(Wallet, { size:16 }), ' Standing order')),
+        React.createElement('div', { className:'card-content' },
+          React.createElement('div', { className:'kv' },
+            React.createElement('div', null, React.createElement('div', { className:'small' }, 'Amount (GBP)'), React.createElement('input', { type:'number', className:'input', value:amount, onChange:(e)=>setAmount(e.target.value) })),
+            React.createElement('div', null, React.createElement('div', { className:'small' }, 'Day of month'), React.createElement('input', { type:'number', className:'input', min:1, max:28, value:day, onChange:(e)=>setDay(e.target.value) }))
+          ),
+          React.createElement('div', { className:'row mt-3', style:{gap:8} },
+            React.createElement('button', { className:'button', onClick:save }, 'Save'),
+            React.createElement('button', { className:'button secondary', onClick: ()=>deposit(Math.round((amount||0)*100)) }, React.createElement(PlusCircle, { size:16 }), ' Simulate deposit')
+          )
+        )
+      );
+    }
+    function Chat({ state, setState }){
+      const [open, setOpen] = useState(false); const [input, setInput] = useState(''); const listRef = useRef(null);
+      useEffect(()=>{ listRef.current?.scrollTo({ top:listRef.current.scrollHeight, behavior:'smooth' }) }, [state.chat.messages]);
+      const send = ()=>{ if(!input.trim())return; const you={ who:'you', text:input.trim(), at:new Date().toISOString() }; const ai=judgeyReply({ text:input.trim(), state }); const bot={ who:'ai', text:ai.text, at:new Date().toISOString(), meta:ai }; setState(s=>({...s, chat:{ messages:[...s.chat.messages,you,bot] }})); setInput('') };
+      const toggle = (allow)=> setState(s=>({...s, account:{ ...s.account, hideBalance: !allow }}));
+      return React.createElement('div', { className:'chat mt-3' },
+        React.createElement('div', { className:'row mb-2' },
+          React.createElement('div', { className:'row', style:{gap:8} }, React.createElement(MessageSquare, { size:16 }), ' ', React.createElement('b', null, 'Chat with ', labels(state.user.parentPersona))),
+          React.createElement('label', { className:'toggle' }, React.createElement('input', { type:'checkbox', checked:!state.account.hideBalance, onChange:(e)=>toggle(e.target.checked) }), 'Allow balance view')
+        ),
+        React.createElement('div', { ref:listRef, className:'chat-log' },
+          React.createElement(AnimatePresence, null,
+            state.chat.messages.length===0
+              ? React.createElement(motion.div, { initial:{opacity:0}, animate:{opacity:1}, className:'small' }, 'Ask to see your balance or request a withdrawal — but justify it.')
+              : state.chat.messages.map((m,i)=> React.createElement(motion.div, { key:i, initial:{opacity:0,y:4}, animate:{opacity:1,y:0}, className:'bubble ' + (m.who==='you'?'you':'') }, m.text ))
+          )
+        ),
+        React.createElement('div', { className:'row mt-2', style:{gap:8} },
+          React.createElement('input', { className:'input', placeholder:'Type your message...', value:input, onChange:(e)=>setInput(e.target.value), onKeyDown:(e)=> e.key==='Enter' && send() }),
+          React.createElement('button', { className:'button icon', onClick:send }, React.createElement(Send, { size:16 })),
+          React.createElement('button', { className:'button secondary', onClick: ()=>setOpen(true) }, 'Request withdrawal')
+        ),
+        open && React.createElement('div', { className:'modal-backdrop', onClick: ()=>setOpen(false) },
+          React.createElement('div', { className:'modal', onClick:(e)=>e.stopPropagation() },
+            React.createElement('div', { className:'modal-header' }, React.createElement('strong', null, 'Ask ', labels(state.user.parentPersona))),
+            React.createElement('div', { className:'modal-content' }, React.createElement(WithdrawWizard, { state, setState, onClose: ()=>setOpen(false) }))
+          )
+        )
+      );
+    }
+    function WithdrawWizard({ state, setState, onClose }){
+      const [reason, setReason] = useState(''); const [amount, setAmount] = useState(''); const [decision, setDecision] = useState(null);
+      const submit = ()=>{
+        const wants = Number(amount) > 0; const essential = /(rent|mortgage|medical|utility|bill|emergency|fraud|scam|food|grocer)/i.test(reason); const label = labels(state.user.parentPersona);
+        let allow=false, message=''; if(!wants) message = `${label}: Tell us how much you actually need, not a vague ‘some’.`;
+        else if(essential){ allow=true; message=`${label}: That sounds essential. We’ll allow this — adjust next month’s spending to stay on track.` }
+        else { message = `${label}: Not convinced. You’re saving for ${state.user.milestone||'your goal'}. What will you cut next month to make up £${Number(amount).toFixed(0)}?` }
+        setDecision({ allow, message });
+        const you={ who:'you', text:`Withdrawal request: £${amount} — ${reason}`, at:new Date().toISOString() };
+        const bot={ who:'ai', text:message, at:new Date().toISOString() };
+        setState(s=>({...s, chat:{ messages:[...s.chat.messages,you,bot] }}));
+        if(allow){ setState(s=>({...s, account:{ ...s.account, balancePence: Math.max(0, s.account.balancePence - Math.round(Number(amount)*100)) }})) }
+      };
+      return React.createElement('div', null,
+        React.createElement('div', { className:'small' }, 'Explain why you need the money. They’ll decide.'),
+        React.createElement('div', { className:'mt-3' }, React.createElement('div', { className:'small' }, 'Amount (£)'), React.createElement('input', { type:'number', className:'input', value:amount, onChange:(e)=>setAmount(e.target.value) })),
+        React.createElement('div', { className:'mt-2' }, React.createElement('div', { className:'small' }, 'Why do you need this?'), React.createElement('textarea', { className:'textarea', value:reason, onChange:(e)=>setReason(e.target.value), placeholder:'Be specific. What changed? What’s essential? What will you cut next month?' })),
+        decision && React.createElement('div', { className:'mt-2 small', style:{color: decision.allow?'#059669':'#b45309'} }, decision.message),
+        React.createElement('div', { className:'row mt-3' }, React.createElement('button', { className:'button', onClick:submit }, React.createElement(PlusCircle, { size:16 }), ' Submit'), React.createElement('button', { className:'button secondary', onClick:onClose }, 'Close')),
+        React.createElement('hr', null), React.createElement('div', { className:'small' }, 'Demo only. No real money is moved. Persona nudges without shaming.')
+      );
+    }
+    function Onboarding({ state, setState }){
+      const [name, setName] = useState(state.user.name||''); const [milestone, setMilestone] = useState(state.user.milestone||'first home deposit'); const [amount, setAmount] = useState(state.user.monthlyAmount||150); const [day, setDay] = useState(state.user.payday||25); const [parentPersona, setParent] = useState(state.user.parentPersona||'mum-dad'); const [kyc, setKyc] = useState({ residency:false, pep:false, tnc:false }); const ready = kyc.residency && kyc.pep && kyc.tnc;
+      const start = ()=> setState(s=>({
+        ...s, onboarded:true,
+        user:{ name: name.trim()||'Saver', milestone: milestone.trim()||'your goal', monthlyAmount:Number(amount)||0, payday:Number(day)||1, parentPersona },
+        account:{ ...s.account, startedISO:new Date().toISOString() },
+        chat:{ messages:[ { who:'ai', text:`${labels(parentPersona)}: Welcome, ${name||'Saver'}. We’ll keep you honest while you build your ${milestone||'goal'}.`, at:new Date().toISOString() } ] }
+      }));
+      return React.createElement('div', { className:'container' },
+        React.createElement('div', { className:'wrap' },
+          React.createElement('div', { className:'card' },
+            React.createElement('div', { className:'card-header' }, React.createElement('div', { className:'card-title' }, React.createElement(PiggyBank, { size:20 }), ' Bank of Mum & Dad'), React.createElement('div', { className:'card-desc' }, 'Cash ISA with an attitude. Let’s set up your goal.')),
+            React.createElement('div', { className:'card-content' },
+              React.createElement('div', null, React.createElement('div', { className:'small' }, 'Name'), React.createElement('input', { className:'input', value:name, onChange:(e)=>setName(e.target.value), placeholder:'Alex' })),
+              React.createElement('div', { className:'mt-2' }, React.createElement('div', { className:'small' }, 'What are you saving for?'), React.createElement('input', { className:'input', value:milestone, onChange:(e)=>setMilestone(e.target.value), placeholder:'House deposit, wedding, emergency fund...' })),
+              React.createElement('div', { className:'mt-2' }, React.createElement('div', { className:'small' }, 'Who keeps you in line?'),
+                React.createElement('select', { className:'select', value:parentPersona, onChange:(e)=>setParent(e.target.value) },
+                  React.createElement('option', { value:'mum-dad' }, 'Mum & Dad'),
+                  React.createElement('option', { value:'mum' }, 'Mum only'),
+                  React.createElement('option', { value:'dad' }, 'Dad only'),
+                  React.createElement('option', { value:'two-mums' }, 'Two Mums'),
+                  React.createElement('option', { value:'two-dads' }, 'Two Dads')
+                ),
+                React.createElement('div', { className:'small mt-2' }, 'This changes the AI’s voice and copy throughout the app.')
+              ),
+              React.createElement('div', { className:'kv mt-2' },
+                React.createElement('div', null, React.createElement('div', { className:'small' }, 'Monthly amount (£)'), React.createElement('input', { type:'number', className:'input', value:amount, onChange:(e)=>setAmount(e.target.value) })),
+                React.createElement('div', null, React.createElement('div', { className:'small' }, 'Standing order day'), React.createElement('input', { type:'number', min:1, max:28, className:'input', value:day, onChange:(e)=>setDay(e.target.value) }))
+              ),
+              React.createElement('div', { className:'card mt-3' },
+                React.createElement('div', { className:'card-content' },
+                  React.createElement('div', { className:'small' }, React.createElement('b', null, 'KYC & Consents (demo)')),
+                  React.createElement('label', { className:'toggle' }, React.createElement('input', { type:'checkbox', checked:kyc.residency, onChange:(e)=>setKyc(k=>({...k,residency:e.target.checked})) }), ' I confirm UK residency & age 18+'),
+                  React.createElement('label', { className:'toggle' }, React.createElement('input', { type:'checkbox', checked:kyc.pep, onChange:(e)=>setKyc(k=>({...k,pep:e.target.checked})) }), ' I certify I am not a PEP / sanctioned person'),
+                  React.createElement('label', { className:'toggle' }, React.createElement('input', { type:'checkbox', checked:kyc.tnc, onChange:(e)=>setKyc(k=>({...k,tnc:e.target.checked})) }), ' I agree to Terms, Risk Disclosures & Privacy')
+                )
+              ),
+              React.createElement('div', { className:'card mt-3' },
+                React.createElement('div', { className:'card-content' },
+                  React.createElement('div', { className:'small' }, React.createElement('b', null, 'Connect your bank (demo)')),
+                  React.createElement('div', { className:'kv mt-2' },
+                    React.createElement('button', { className:'button secondary', disabled:true }, 'TrueLayer'),
+                    React.createElement('button', { className:'button secondary', disabled:true }, 'Plaid EU')
+                  ),
+                  React.createElement('div', { className:'small mt-2' }, 'In production, these launch real OAuth flows.')
+                )
+              ),
+              React.createElement('div', { className:'mt-3' }, React.createElement('button', { className:'button', disabled:!ready, onClick:start }, 'Get started')),
+              React.createElement('div', { className:'small mt-2' }, 'This is a non-functional prototype. No real accounts or money.')
+            )
+          )
+        )
+      );
+    }
+    createRoot(document.getElementById('root')).render(React.createElement(App));
+  </script>
+
+</body>
+</html>
